@@ -40,8 +40,10 @@ right-click context menu — no separate reader UI, just a fast, one-click save 
 
 ## Installation
 
-Install from [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/merlin-leseliste/lmjhhgkmajnifnbjpoadmholldfafhjg)
-or the Chrome Web Store, or load unpacked for development:
+[![Merlin – Get the extension from Microsoft Edge Add-ons](store/get-extension-en.svg)](https://microsoftedge.microsoft.com/addons/detail/merlin-leseliste/lmjhhgkmajnifnbjpoadmholldfafhjg)
+
+Install from Microsoft Edge Add-ons (badge above) or the Chrome Web Store, or load unpacked
+for development:
 
 1. Open `chrome://extensions` (Edge: `edge://extensions`)
 2. Turn on **Developer mode**
