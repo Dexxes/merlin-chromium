@@ -261,9 +261,9 @@ test('options: app password link opens the server settings for the selected back
   await page.close();
 });
 
-test('save dialog: "save and remind" preselects tomorrow and sends the time', async () => {
+test('save dialog: the reminder starts off, a picked quick choice is sent', async () => {
   const page = await openPage('de', {
-    local: { ...CREDS, _merlinPendingSave_abc: { url: 'https://example.org/article', tabId: 1, remind: true, windowId: 9 } },
+    local: { ...CREDS, _merlinPendingSave_abc: { url: 'https://example.org/article', tabId: 1, windowId: 9 } },
   });
   await page.route('https://cloud.example.com/**', r => {
     const url = r.request().url();
@@ -273,7 +273,8 @@ test('save dialog: "save and remind" preselects tomorrow and sends the time', as
   });
   await page.setViewportSize({ width: 460, height: 740 });
   await page.goto(fileUrl('save-dialog.html') + '?id=abc');
-  await page.waitForSelector('.reminder-chip[data-key="tomorrow"][aria-checked="true"]');
+  await page.waitForSelector('.reminder-chip[data-key="off"][aria-checked="true"]');
+  await page.click('.reminder-chip[data-key="tomorrow"]');
   if (process.env.SCREENSHOT) {
     await page.waitForSelector('.tag-row');
     await page.screenshot({ path: process.env.SCREENSHOT });
