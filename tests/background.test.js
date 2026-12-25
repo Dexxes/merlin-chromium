@@ -36,7 +36,7 @@ function storageArea(store) {
 
 function loadBackground() {
   const env = {
-    store: {}, sync: {}, notes: [], fetches: [], windows: [], alarms: [], menus: [], injected: [],
+    store: {}, sync: {}, tabs: [], notes: [], fetches: [], windows: [], alarms: [], menus: [], injected: [],
     fetchImpl: async () => new Response('{}', { status: 201 }),
     // What the injected toast reports back; false simulates a page where it
     // cannot be rendered.
@@ -45,7 +45,7 @@ function loadBackground() {
   };
   const ev = {
     clicked: listener(), msg: listener(), installed: listener(),
-    startup: listener(), alarm: listener(), removed: listener(),
+    startup: listener(), alarm: listener(), removed: listener(), notificationClicked: listener(),
   };
   env.ev = ev;
 
@@ -62,7 +62,10 @@ function loadBackground() {
       create: (o) => { env.menus.push(o); },
       onClicked: ev.clicked,
     },
-    notifications: { create: async (o) => { env.notes.push([o.title, o.message]); } },
+    notifications: {
+      create: async (a, b) => { const o = b ?? a; env.notes.push([o.title, o.message]); },
+      clear: async () => true, onClicked: ev.notificationClicked,
+    },
     permissions: { contains: async () => env.permissionGranted },
     scripting: {
       executeScript: async ({ func, args }) => {
@@ -79,8 +82,11 @@ function loadBackground() {
       get: async () => ({ left: 100, top: 50, width: 1600, height: 1000 }),
       getLastFocused: async () => ({}), onRemoved: ev.removed,
     },
-    tabs: { remove: async () => {} },
-    alarms: { create: async (n) => { env.alarms.push(n); }, clear: async () => true, onAlarm: ev.alarm },
+    tabs: { remove: async () => {}, create: async (o) => { env.tabs.push(o); } },
+    alarms: {
+      create: async (n) => { env.alarms.push(n); }, clear: async () => true, onAlarm: ev.alarm,
+      get: async () => undefined, getAll: async () => env.alarms.map(name => ({ name })),
+    },
   };
 
   // A service worker has neither `screen` nor FileReader — leave both out so
@@ -117,12 +123,15 @@ beforeEach(async () => {
   await env.login();
 });
 
-test('install creates the four context-menu entries', async () => {
+test('install creates the context-menu entries', async () => {
   await env.ev.installed.fire({ reason: 'install' });
-  assert.deepEqual(env.menus.map(m => m.id), ['merlin-send-link', 'merlin-send-link-tags', 'merlin-save-page', 'merlin-save-page-tags']);
+  assert.deepEqual(env.menus.map(m => m.id), [
+    'merlin-send-link', 'merlin-send-link-tags', 'merlin-send-link-remind',
+    'merlin-save-page', 'merlin-save-page-tags', 'merlin-save-page-remind',
+  ]);
   assert.deepEqual(env.menus.map(m => m.title), [
-    msg('contextMenu_sendLink'), msg('contextMenu_saveLinkWithTags'),
-    msg('contextMenu_savePage'), msg('contextMenu_savePageWithTags'),
+    msg('contextMenu_sendLink'), msg('contextMenu_saveLinkWithTags'), msg('contextMenu_saveLinkAndRemind'),
+    msg('contextMenu_savePage'), msg('contextMenu_savePageWithTags'), msg('contextMenu_savePageAndRemind'),
   ]);
 });
 
@@ -207,7 +216,7 @@ test('page with tags: dialog is centered over the browser window and the entry h
   const win = env.windows.at(-1);
   assert.equal(win.type, 'popup');
   assert.match(win.url, /^chrome-extension:\/\/x\/save-dialog\.html\?id=/);
-  assert.deepEqual([win.width, win.height, win.left, win.top], [460, 640, 670, 230]);
+  assert.deepEqual([win.width, win.height, win.left, win.top], [460, 740, 670, 180]);
   const key = Object.keys(env.store).find(k => k.startsWith('_merlinPendingSave_'));
   assert.deepEqual(env.store[key], { url: 'https://ex.org/p', tabId: 4, isPage: true, windowId: 77 });
 
@@ -228,7 +237,7 @@ test('dialog bounds Chrome rejects fall back to default placement, not to a save
   await env.ev.clicked.fire({ menuItemId: 'merlin-send-link-tags', linkUrl: 'https://ex.org/a' }, { id: 4, windowId: 3 });
   assert.equal(env.fetches.length, 0);
   const win = env.windows.at(-1);
-  assert.deepEqual([win.width, win.height, win.left, win.top], [460, 640, undefined, undefined]);
+  assert.deepEqual([win.width, win.height, win.left, win.top], [460, 740, undefined, undefined]);
 });
 
 test('Nextcloud: tags are sent by name', async () => {
@@ -305,4 +314,55 @@ test('migration moves plain-text credentials out of storage.sync', async () => {
   assert.equal(env.store.appPassword, 'old');
   assert.equal(env.store.username, 'legacy');
   assert.deepEqual(env.sync, { credEnc: { keep: true } });
+});
+
+// ─── Reminders ────────────────────────────────────────────────────────────────
+
+const inFuture = Math.floor(Date.now() / 1000) + 3600;
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+
+test('a reminder picked in the dialog is stored on the server and scheduled', async () => {
+  env.fetchImpl = async (u) => String(u).endsWith('/api/v1/add')
+    ? json({ item: { item_id: '42' } }, 201)
+    : json({ articleId: 42 });
+  await env.run(`saveToMerlin({ nextcloudUrl: 'https://cloud.example.com', username: 'u', appPassword: 'p',
+    backendKind: 'nextcloud', url: 'https://ex.org/a', tabId: 1, remindAt: ${inFuture * 1000} })`);
+  const [url, options] = env.fetches.at(-1);
+  assert.equal(url, 'https://cloud.example.com/index.php/apps/merlin/api/articles/42/reminder');
+  assert.equal(options.method, 'PUT');
+  assert.deepEqual(env.lastBody(), { remindAt: inFuture });
+  assert.ok(env.alarms.includes('merlin-reminder:42'));
+  assert.equal(env.lastToast()[1], 'success');
+});
+
+test('the article stays saved when only the reminder fails', async () => {
+  env.fetchImpl = async (u) => String(u).endsWith('/api/v1/add')
+    ? json({ item: { item_id: '42' } }, 201)
+    : json({}, 500);
+  await env.run(`saveToMerlin({ nextcloudUrl: 'https://cloud.example.com', username: 'u', appPassword: 'p',
+    backendKind: 'nextcloud', url: 'https://ex.org/a', tabId: 1, remindAt: ${inFuture * 1000} })`);
+  assert.deepEqual(env.lastToast(), [msg('reminders_saveFailed'), 'error']);
+});
+
+test('sync schedules reminders, notifies a missed one once and drops removed ones', async () => {
+  await env.login({ backendKind: 'standalone' });
+  const past = Math.floor(Date.now() / 1000) - 60;
+  env.store._merlinReminders = { 2: { articleId: 2, title: 'Missed', remindAt: past } };
+  let list = [{ articleId: 1, title: 'Later', remindAt: inFuture }, { articleId: 2, title: 'Missed', remindAt: past }];
+  env.fetchImpl = async (u) => String(u).endsWith('/api/reminders')
+    ? json({ reminders: list })
+    : json({ reminderEveningTime: '20:15' });
+
+  await env.run('syncReminders()');
+  await env.run('syncReminders()');
+  assert.ok(env.alarms.includes('merlin-reminder:1'));
+  assert.deepEqual(env.notes, [['Missed', msg('reminders_notificationMessage')]]);
+  assert.equal(env.store._merlinReminderTimes.reminderEveningTime, '20:15');
+
+  list = [];
+  await env.run('syncReminders()');
+  assert.deepEqual(env.store._merlinReminders, {});
+
+  await env.ev.notificationClicked.fire('merlin-reminder:2');
+  assert.deepEqual(env.tabs.map(tab => tab.url), ['https://cloud.example.com/#article-2']);
 });

@@ -4,12 +4,14 @@
 // helpers (t, sleep, credentials, URL checks, auth-failure handling, tag API
 // helpers) are pulled in here. crypto.js comes first: setCredentials() in
 // common.js keeps the optional encrypted sync copy current.
-importScripts('crypto.js', 'common.js');
+importScripts('crypto.js', 'common.js', 'reminders.js');
 
 const MENU_ID_LINK      = 'merlin-send-link';
 const MENU_ID_LINK_TAGS = 'merlin-send-link-tags';
 const MENU_ID_PAGE      = 'merlin-save-page';
 const MENU_ID_PAGE_TAGS = 'merlin-save-page-tags';
+const MENU_ID_LINK_REMIND = 'merlin-send-link-remind';
+const MENU_ID_PAGE_REMIND = 'merlin-save-page-remind';
 
 // Upper bound for the page HTML sent along with a page save. Larger pages
 // (e.g. with embedded data: images) are saved by URL only, and the server
@@ -23,7 +25,7 @@ const TAGS_TIMEOUT_MS = 10_000;
 
 const PENDING_SAVE_PREFIX = '_merlinPendingSave_';
 const LOGIN_POLL_ALARM    = 'merlin-login-poll';
-const SAVE_DIALOG_SIZE    = { width: 460, height: 640 };
+const SAVE_DIALOG_SIZE    = { width: 460, height: 740 };
 
 // ─── Logo as base64 data URL ──────────────────────────────────────────────────
 // Pages block chrome-extension:// URLs via CSP, so we convert the icon once to
@@ -218,6 +220,7 @@ async function _lfFinish({ creds, serverUrl, backendKind, error }) {
     backendKind,
   });
   await resetAuthFailures();
+  syncReminders();
 
   if (loginTabId != null) chrome.tabs.remove(loginTabId).catch(() => {});
 
@@ -235,6 +238,8 @@ async function _lfFinish({ creds, serverUrl, backendKind, error }) {
   chrome.runtime.openOptionsPage().catch(() => {});
 }
 
+registerReminderListeners();
+
 // ─── Message handler ──────────────────────────────────────────────────────────
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -248,7 +253,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   } else if (msg.type === 'merlin:cancelLoginPoll') {
     cancelBackgroundLoginPoll();
   } else if (msg.type === 'merlin:saveWithTags') {
-    handleSaveWithTags(msg.saveId, msg.tags ?? []);
+    handleSaveWithTags(msg.saveId, msg.tags ?? [], msg.remindAt ?? null);
   } else if (msg.type === 'merlin:cancelSave') {
     takePendingSave(msg.saveId).then(p => {
       if (p?.windowId != null) chrome.windows.remove(p.windowId).catch(() => {});
@@ -297,7 +302,7 @@ chrome.runtime.onStartup.addListener(() => {
 
 // ─── Save with tags (called from the save dialog) ─────────────────────────────
 
-async function handleSaveWithTags(saveId, tags) {
+async function handleSaveWithTags(saveId, tags, remindAt) {
   // Take the entry first, then close the window — otherwise windows.onRemoved
   // could clean it up before we read it.
   const pending = await takePendingSave(saveId);
@@ -318,7 +323,7 @@ async function handleSaveWithTags(saveId, tags) {
   let html = null;
   if (isPage && tabId != null) html = await captureTabHtml(tabId);
 
-  await saveToMerlin({ ...creds, url, tabId, tags, html });
+  await saveToMerlin({ ...creds, url, tabId, tags, html, remindAt });
 }
 
 // ─── HTML capture for page saves ──────────────────────────────────────────────
@@ -363,6 +368,11 @@ function setupContextMenu() {
       contexts: ['link'],
     });
     chrome.contextMenus.create({
+      id:       MENU_ID_LINK_REMIND,
+      title:    t('contextMenu_saveLinkAndRemind'),
+      contexts: ['link'],
+    });
+    chrome.contextMenus.create({
       id:       MENU_ID_PAGE,
       title:    t('contextMenu_savePage'),
       contexts: ['page', 'selection', 'image'],
@@ -370,6 +380,11 @@ function setupContextMenu() {
     chrome.contextMenus.create({
       id:       MENU_ID_PAGE_TAGS,
       title:    t('contextMenu_savePageWithTags'),
+      contexts: ['page', 'selection', 'image'],
+    });
+    chrome.contextMenus.create({
+      id:       MENU_ID_PAGE_REMIND,
+      title:    t('contextMenu_savePageAndRemind'),
       contexts: ['page', 'selection', 'image'],
     });
   });
@@ -381,9 +396,11 @@ chrome.runtime.onInstalled.addListener(setupContextMenu);
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const { menuItemId } = info;
-  const isLink   = menuItemId === MENU_ID_LINK || menuItemId === MENU_ID_LINK_TAGS;
-  const isPage   = menuItemId === MENU_ID_PAGE || menuItemId === MENU_ID_PAGE_TAGS;
-  const withTags = menuItemId === MENU_ID_LINK_TAGS || menuItemId === MENU_ID_PAGE_TAGS;
+  const remind   = menuItemId === MENU_ID_LINK_REMIND || menuItemId === MENU_ID_PAGE_REMIND;
+  const isLink   = [MENU_ID_LINK, MENU_ID_LINK_TAGS, MENU_ID_LINK_REMIND].includes(menuItemId);
+  const isPage   = [MENU_ID_PAGE, MENU_ID_PAGE_TAGS, MENU_ID_PAGE_REMIND].includes(menuItemId);
+  // Tags and reminder are both picked in the save dialog.
+  const withTags = remind || menuItemId === MENU_ID_LINK_TAGS || menuItemId === MENU_ID_PAGE_TAGS;
   if (!isLink && !isPage) return;
 
   // tab.url is available through activeTab (granted by the context-menu
@@ -438,7 +455,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // ── Save with tags — open dialog ────────────────────────────────────────────
   const saveId = crypto.randomUUID();
   const key    = pendingSaveKey(saveId);
-  await chrome.storage.local.set({ [key]: { url, tabId, isPage, windowId: null } });
+  await chrome.storage.local.set({ [key]: { url, tabId, isPage, ...(remind && { remind }), windowId: null } });
 
   try {
     const win = await openSaveDialog(saveId, tab?.windowId);
@@ -548,7 +565,7 @@ async function resolveTagIdsStandalone(nextcloudUrl, authHeader, tagNames) {
   return { ids, failed };
 }
 
-async function saveToMerlin({ nextcloudUrl, username, appPassword, backendKind, url, html, tabId, tags = [] }) {
+async function saveToMerlin({ nextcloudUrl, username, appPassword, backendKind, url, html, tabId, tags = [], remindAt = null }) {
   if (!isAllowedServerUrl(nextcloudUrl)) {
     await injectFlyout(tabId, t('flyout_httpBlocked'), 'error');
     return;
@@ -622,7 +639,32 @@ async function saveToMerlin({ nextcloudUrl, username, appPassword, backendKind, 
   } else {
     message = t('flyout_addedToReadingList');
   }
-  await injectFlyout(tabId, message, 'success');
+  let state = 'success';
+  if (remindAt) {
+    // The article stays saved even if the reminder fails.
+    const article = await savedArticle(response, backendKind);
+    const creds = { nextcloudUrl, username, appPassword, backendKind };
+    if (article && await setReminder(creds, article.id, remindAt, { title: article.title, url })) {
+      message = `${message} ${t('reminders_addedWithReminder', [new Date(remindAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })])}`;
+    } else {
+      message = t('reminders_saveFailed');
+      state = 'error';
+    }
+  }
+  await injectFlyout(tabId, message, state);
+}
+
+// ID and title of the article a save created: /api/articles answers with the
+// article itself, /api/v1/add wraps it in `item`.
+async function savedArticle(response, backendKind) {
+  try {
+    const data = await response.json();
+    const id = backendKind === 'standalone' ? data?.id : data?.item?.item_id;
+    if (!id) return null;
+    return { id: Number(id), title: data.title || data.item?.title || data.item?.resolved_title || '' };
+  } catch {
+    return null;
+  }
 }
 
 // ─── Flyout injection ─────────────────────────────────────────────────────────

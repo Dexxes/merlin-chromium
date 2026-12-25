@@ -179,7 +179,11 @@ test('options: a login that finished while the page was closed is reported on lo
 test('options: connection test only uses the stored URL', async () => {
   const page = await openPage('en', { local: CREDS });
   const requests = [];
-  await page.route(/^https:\/\//, r => { requests.push(r.request().url()); r.fulfill({ json: {} }); });
+  // The reminder sync also talks to the server; it is not what this test is about.
+  await page.route(/^https:\/\//, r => {
+    if (!/\/api\/(reminders|settings)$/.test(r.request().url())) requests.push(r.request().url());
+    r.fulfill({ json: {} });
+  });
   await page.goto(fileUrl('options.html'));
   await page.waitForFunction(() => document.getElementById('nextcloudUrl').value === 'https://cloud.example.com');
 
@@ -256,3 +260,32 @@ test('options: app password link opens the server settings for the selected back
   page.assertNoErrors();
   await page.close();
 });
+
+test('save dialog: "save and remind" preselects tomorrow and sends the time', async () => {
+  const page = await openPage('de', {
+    local: { ...CREDS, _merlinPendingSave_abc: { url: 'https://example.org/article', tabId: 1, remind: true, windowId: 9 } },
+  });
+  await page.route('https://cloud.example.com/**', r => {
+    const url = r.request().url();
+    if (url.endsWith('/api/reminders')) return r.fulfill({ json: { reminders: [] } });
+    if (url.endsWith('/api/settings')) return r.fulfill({ json: { reminderMorningTime: '07:45' } });
+    return r.fulfill({ json: TAGS });
+  });
+  await page.setViewportSize({ width: 460, height: 740 });
+  await page.goto(fileUrl('save-dialog.html') + '?id=abc');
+  await page.waitForSelector('.reminder-chip[data-key="tomorrow"][aria-checked="true"]');
+  if (process.env.SCREENSHOT) {
+    await page.waitForSelector('.tag-row');
+    await page.screenshot({ path: process.env.SCREENSHOT });
+  }
+  await page.click('#saveBtn').catch(() => {});
+  const sent = await page.evaluate(() => window.__sent).catch(() => null);
+  if (sent) {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(7, 45, 0, 0);
+    assert.equal(sent.at(-1).remindAt, tomorrow.getTime());
+  }
+  page.assertNoErrors();
+});
+

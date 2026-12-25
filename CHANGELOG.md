@@ -10,6 +10,12 @@ Brings the extension up to the state of `merlin-firefox` 1.3.1 and
 `merlin-thunderbird` 1.2.0.
 
 ### Added
+- Reminders: the "save with tags" dialog has a "Remind me" row (this evening,
+  tomorrow, weekend, next week, own date and time), and the context menu has
+  "Save link/page and remind me…". Reminders from all devices are read from the
+  server every few minutes while the browser runs and show up as notifications; a
+  click opens the article in the Merlin web app. The quick-choice times are set
+  in the options. Needs merlin-nextcloud 1.1.4 or the matching standalone server.
 - Save link / save page **with tags** from the context menu. A small dialog lists
   existing tags as a tree (nested tags of merlin-nextcloud below their parent);
   selecting a sub-tag also selects its parents, deselecting a tag also deselects its

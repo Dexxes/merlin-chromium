@@ -8,6 +8,9 @@
   "contextMenu_saveLink": {
     "message": "Save link"
   },
+  "contextMenu_saveLinkAndRemind": {
+    "message": "Save link and remind me…"
+  },
   "contextMenu_saveLinkWithTags": {
     "message": "Save link with tags…"
   },
@@ -25,6 +28,9 @@
   },
   "contextMenu_savePage": {
     "message": "Save page to Merlin"
+  },
+  "contextMenu_savePageAndRemind": {
+    "message": "Save page and remind me…"
   },
   "contextMenu_savePageWithTags": {
     "message": "Save page with tags…"
@@ -477,6 +483,56 @@
   },
   "passphrase_wrongPassphrase": {
     "message": "Wrong passphrase, or the synced data is corrupted."
+  },
+  "reminders_addedWithReminder": {
+    "message": "Reminder: $date$",
+    "placeholders": {
+      "date": {
+        "content": "$1"
+      }
+    }
+  },
+  "reminders_custom": {
+    "message": "Pick date & time"
+  },
+  "reminders_label": {
+    "message": "Remind me"
+  },
+  "reminders_nextWeek": {
+    "message": "Next week"
+  },
+  "reminders_notificationMessage": {
+    "message": "Your saved article is waiting for you."
+  },
+  "reminders_off": {
+    "message": "Off"
+  },
+  "reminders_saveFailed": {
+    "message": "The article is saved, but the reminder could not be set."
+  },
+  "reminders_settingsFooter": {
+    "message": "Times of the quick choices. They apply on all your devices."
+  },
+  "reminders_settingsSaveFailed": {
+    "message": "The time could not be saved."
+  },
+  "reminders_settingsTitle": {
+    "message": "Reminders"
+  },
+  "reminders_syncHint": {
+    "message": "That is less than 30 minutes from now. Your other devices may not sync in time and then will not remind you."
+  },
+  "reminders_tomorrow": {
+    "message": "Tomorrow"
+  },
+  "reminders_tonight": {
+    "message": "This evening"
+  },
+  "reminders_unsupported": {
+    "message": "Your Merlin server does not support reminders yet."
+  },
+  "reminders_weekend": {
+    "message": "Weekend"
   },
   "saveDialog_authFailed": {
     "message": "Authentication failed — please log in again"
