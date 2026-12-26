@@ -36,7 +36,7 @@ function storageArea(store) {
 
 function loadBackground() {
   const env = {
-    store: {}, sync: {}, tabs: [], notes: [], fetches: [], windows: [], alarms: [], menus: [], injected: [],
+    store: {}, sync: {}, cleared: [], tabs: [], notes: [], fetches: [], windows: [], alarms: [], menus: [], injected: [],
     fetchImpl: async () => new Response('{}', { status: 201 }),
     // What the injected toast reports back; false simulates a page where it
     // cannot be rendered.
@@ -46,6 +46,7 @@ function loadBackground() {
   const ev = {
     clicked: listener(), msg: listener(), installed: listener(),
     startup: listener(), alarm: listener(), removed: listener(), notificationClicked: listener(),
+    buttonClicked: listener(),
   };
   env.ev = ev;
 
@@ -64,7 +65,8 @@ function loadBackground() {
     },
     notifications: {
       create: async (a, b) => { const o = b ?? a; env.notes.push([o.title, o.message]); },
-      clear: async () => true, onClicked: ev.notificationClicked,
+      clear: async (id) => { env.cleared.push(id); return true; },
+      onClicked: ev.notificationClicked, onButtonClicked: ev.buttonClicked,
     },
     permissions: { contains: async () => env.permissionGranted },
     scripting: {
@@ -382,4 +384,50 @@ test('a kept click is dropped once it is old', async () => {
   await env.login();
   await env.run('resumeSave()');
   assert.equal(env.fetches.length, 0);
+});
+
+test('Dismiss on the notification removes the reminder everywhere, also after being offline', async () => {
+  await env.login({ backendKind: 'standalone' });
+  const past = Math.floor(Date.now() / 1000) - 60;
+  env.store._merlinReminders = { 2: { articleId: 2, title: 'Due', remindAt: past } };
+  let online = false;
+  env.fetchImpl = async (u, o) => {
+    if (o?.method === 'DELETE') return online ? json({}) : json({}, 500);
+    return String(u).endsWith('/api/reminders') ? json({ reminders: [{ articleId: 2, title: 'Due', remindAt: past }] }) : json({});
+  };
+  await env.run('syncReminders()');
+  assert.equal(env.notes.length, 1);
+
+  await env.ev.buttonClicked.fire('merlin-reminder:2', 1);
+  await tick();
+  assert.ok(env.cleared.includes('merlin-reminder:2'));
+  assert.equal(env.tabs.length, 0);
+
+  // The server still lists it: not shown again, and the DELETE is repeated.
+  online = true;
+  env.fetches.length = 0;
+  await env.run('syncReminders()');
+  assert.equal(env.notes.length, 1);
+  const sent = env.fetches.find(([, o]) => o?.method === 'DELETE');
+  assert.equal(sent[0], `https://cloud.example.com/api/articles/2/reminder?remindAt=${past}`);
+  assert.deepEqual(env.store._merlinRemindersDismissed, {});
+});
+
+test('a reminder is withdrawn when another device removed it, and after one hour', async () => {
+  await env.login({ backendKind: 'standalone' });
+  const now = Math.floor(Date.now() / 1000);
+  const list = { 2: { articleId: 2, title: 'Due', remindAt: now - 60 }, 3: { articleId: 3, title: 'Old', remindAt: now - 3700 } };
+  env.store._merlinReminders = list;
+  env.store._merlinRemindersNotified = { 3: now - 3700 };
+  let remote = Object.values(list);
+  env.fetchImpl = async (u) => String(u).endsWith('/api/reminders') ? json({ reminders: remote }) : json({});
+
+  await env.run('syncReminders()');
+  assert.deepEqual(env.notes.map(n => n[0]), ['Due']);
+  assert.ok(env.cleared.includes('merlin-reminder:3'));
+
+  env.cleared.length = 0;
+  remote = [];
+  await env.run('syncReminders()');
+  assert.deepEqual(env.cleared, ['merlin-reminder:2']);
 });
