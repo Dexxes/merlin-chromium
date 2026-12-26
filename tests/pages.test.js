@@ -29,6 +29,24 @@ async function openPage(lang, stores) {
 const statusIs = (page, text) =>
   page.waitForFunction(t => document.getElementById('statusText').textContent === t, text);
 
+// A Nextcloud answers below /index.php/apps/merlin only.
+const nextcloudOnly = r => (r.request().url().includes('/index.php/apps/merlin/')
+  ? r.fulfill({ json: { backend: 'nextcloud' } })
+  : r.fulfill({ status: 404, body: '' }));
+
+// Serves a standalone server under `base`, records the login flow start.
+async function standaloneServer(page, base, seen) {
+  await page.route(`${base}/**`, r => {
+    const url = r.request().url();
+    if (url === `${base}/api/capabilities`) return r.fulfill({ json: { backend: 'standalone' } });
+    if (url === `${base}/login/v2`) {
+      seen.loginUrl = url;
+      return r.fulfill({ json: { login: `${base}/x`, poll: { token: 't', endpoint: `${base}/login/v2/poll` } } });
+    }
+    return r.fulfill({ status: 404, body: '' });
+  });
+}
+
 const TAGS = [
   { id: 1, name: 'Technik', parentId: null }, { id: 2, name: 'Linux', parentId: 1 },
   { id: 3, name: 'Kernel', parentId: 2 }, { id: 4, name: 'News', parentId: null },
@@ -88,13 +106,14 @@ test('save dialog: tag tree, filter while typing, selection rules', async () => 
 test('options: URL field prefilled with https://, http refused, login flow starts', async () => {
   const page = await openPage('de');
   let loginUrl = null;
+  await page.route('**/api/capabilities', nextcloudOnly);
   await page.route('**/login/v2', r => {
     loginUrl = r.request().url();
     r.fulfill({ json: { login: 'https://cloud.example.com/login/v2/flow/x', poll: { token: 'tok', endpoint: 'https://cloud.example.com/login/v2/poll' } } });
   });
   await page.goto(fileUrl('options.html'));
   await page.waitForFunction(() => document.getElementById('nextcloudUrl').value === 'https://');
-  assert.equal(await page.textContent('#statusText'), de('options_welcome'));
+  assert.equal(await page.textContent('#statusText'), de('options_welcomeStandalone'));
   assert.equal(await page.title(), de('options_pageTitleExtension'));
   assert.equal(await page.isVisible('#passphraseSection'), false);
 
@@ -122,38 +141,35 @@ test('options: URL field prefilled with https://, http refused, login flow start
 
 test('options: http://localhost is allowed for local development', async () => {
   const page = await openPage('en');
-  let loginUrl = null;
-  await page.route('**/login/v2', r => {
-    loginUrl = r.request().url();
-    r.fulfill({ json: { login: 'http://localhost:8080/login/v2/flow/x', poll: { token: 'tok', endpoint: 'http://localhost:8080/login/v2/poll' } } });
-  });
+  const seen = {};
+  await standaloneServer(page, 'http://localhost:8080', seen);
   await page.goto(fileUrl('options.html'));
   await page.waitForFunction(() => document.getElementById('nextcloudUrl').value === 'https://');
-  await page.check('#backendKindStandalone');
   await page.fill('#nextcloudUrl', 'http://localhost:8080');
-  await page.click('#loginFlowBtn');
+  await page.press('#nextcloudUrl', 'Enter');
   await page.waitForFunction(() => window.__sent.length > 0);
-  assert.equal(loginUrl, 'http://localhost:8080/login/v2');
+  assert.equal(seen.loginUrl, 'http://localhost:8080/login/v2');
+  assert.equal(await page.evaluate(() => window.__sent[0].backendKind), 'standalone');
+  assert.equal(await page.$$eval('input[type="radio"]', e => e.length), 0);
   page.assertNoErrors();
   await page.close();
 });
 
-test('options: standalone wording and localized labels', async () => {
+test('options: an address without a Merlin server is reported', async () => {
   const page = await openPage('en');
+  await page.route('https://www.example.com/**', r => r.fulfill({ status: 404, body: '' }));
   await page.goto(fileUrl('options.html'));
   await page.waitForFunction(() => document.getElementById('nextcloudUrl').value === 'https://');
-  await page.check('#backendKindStandalone');
-  assert.equal((await page.textContent('#loginFlowBtn span')).trim(), en('options_loginButtonStandalone'));
-  assert.equal(await page.textContent('#statusText'), en('options_welcomeStandalone'));
-  assert.equal(await page.textContent('[data-i18n="options_backendStandalone"]'), en('options_backendStandalone'));
-  assert.equal(await page.textContent('.source-link'), en('options_sourceCodeLink'));
-  assert.equal(await page.getAttribute('.source-link', 'href'), 'https://github.com/dexxes/merlin-chromium');
-  page.assertNoErrors();
+  await page.fill('#nextcloudUrl', 'www.example.com');
+  await page.click('#loginFlowBtn');
+  await statusIs(page, en('options_noMerlinServer'));
+  assert.equal(await page.evaluate(() => window.__sent.length), 0);
   await page.close();
 });
 
 test('options: login response with a poll endpoint on another origin is rejected', async () => {
   const page = await openPage('en');
+  await page.route('**/api/capabilities', nextcloudOnly);
   await page.route('**/login/v2', r => r.fulfill({ json: { login: 'https://evil.example/x', poll: { token: 't', endpoint: 'https://evil.example/poll' } } }));
   await page.goto(fileUrl('options.html'));
   await page.waitForFunction(() => document.getElementById('nextcloudUrl').value === 'https://');
@@ -176,26 +192,22 @@ test('options: a login that finished while the page was closed is reported on lo
   await page.close();
 });
 
-test('options: connection test only uses the stored URL', async () => {
+test('options: logged in shows the red log out button and a read-only URL', async () => {
   const page = await openPage('en', { local: CREDS });
-  const requests = [];
-  // The reminder sync also talks to the server; it is not what this test is about.
-  await page.route(/^https:\/\//, r => {
-    if (!/\/api\/(reminders|settings)$/.test(r.request().url())) requests.push(r.request().url());
-    r.fulfill({ json: {} });
-  });
+  await page.route(/^https:\/\//, r => r.fulfill({ status: 404, body: '' }));
   await page.goto(fileUrl('options.html'));
   await page.waitForFunction(() => document.getElementById('nextcloudUrl').value === 'https://cloud.example.com');
+  const label = () => page.textContent('#loginFlowBtn span');
+  assert.equal(await label(), en('options_logoutButtonShort'));
+  assert.equal(await page.$('#testBtn'), null);
+  assert.equal(await page.$eval('#nextcloudUrl', e => e.readOnly), true);
 
-  await page.click('#testBtn');
-  await statusIs(page, en('options_testSuccess'));
-  assert.deepEqual(requests, ['https://cloud.example.com/index.php/apps/merlin/api/v1/get']);
-
-  // Another URL typed in: the app password must not go there.
-  await page.fill('#nextcloudUrl', 'https://other.example.com');
-  await page.click('#testBtn');
-  assert.equal(await page.textContent('#statusText'), en('options_urlChangedLoginAgain'));
-  assert.equal(requests.length, 1);
+  await page.click('#loginFlowBtn');
+  await statusIs(page, en('options_loggedOutWelcomeStandalone'));
+  assert.equal(await label(), en('options_loginButtonStandalone'));
+  assert.equal(await page.$eval('#nextcloudUrl', e => e.readOnly), false);
+  assert.equal(await page.isVisible('#securityHint'), false);
+  assert.equal(await page.evaluate(() => chrome.storage.local.__store.appPassword), undefined);
   page.assertNoErrors();
   await page.close();
 });
@@ -233,32 +245,28 @@ test('options: encrypted sync can be enabled, unlocked on another device, and is
   assert.equal(local.appPassword, 'p');
   assert.deepEqual(await b.evaluate(() => window.__perm[0]), { origins: ['https://cloud.example.com/*'] });
 
-  // Disconnect clears the local credentials and the synced copy.
-  await b.click('#logoutBtn');
-  await statusIs(b, en('options_disconnected'));
+  // Logging out clears the local credentials and the synced copy.
+  await b.click('#loginFlowBtn');
+  await statusIs(b, en('options_loggedOutWelcomeStandalone'));
   assert.equal(await b.evaluate(() => chrome.storage.local.__store.appPassword), undefined);
   assert.equal(await b.evaluate(() => chrome.storage.sync.__store.credEnc), undefined);
-  assert.equal(await b.isVisible('#logoutBtn'), false);
+  assert.equal((await b.textContent('#loginFlowBtn span')).trim(), en('options_loginButtonStandalone'));
   a.assertNoErrors();
   b.assertNoErrors();
   await a.close();
   await b.close();
 });
 
-test('options: app password link opens the server settings for the selected backend', async () => {
-  const page = await openPage('en', { local: CREDS });
-  await page.goto(fileUrl('options.html'));
-  await page.waitForFunction(() => document.getElementById('nextcloudUrl').value === 'https://cloud.example.com');
-  await page.click('#openSecurityLink');
-  await page.check('#backendKindStandalone');
-  await page.click('#openSecurityLink');
-  const opened = await page.evaluate(() => window.__opened.map(a => a[0]));
-  assert.deepEqual(opened, [
-    'https://cloud.example.com/index.php/settings/user/security',
-    'https://cloud.example.com/account',
-  ]);
-  page.assertNoErrors();
-  await page.close();
+test('options: app password link follows the type of the server', async () => {
+  for (const [backendKind, path] of [['nextcloud', '/index.php/settings/user/security'], ['standalone', '/account']]) {
+    const page = await openPage('en', { local: { ...CREDS, backendKind } });
+    await page.goto(fileUrl('options.html'));
+    await page.click('#openSecurityLink');
+    await page.waitForFunction(() => window.__opened.length > 0);
+    assert.equal(await page.evaluate(() => window.__opened[0][0]), `https://cloud.example.com${path}`);
+    page.assertNoErrors();
+    await page.close();
+  }
 });
 
 test('save dialog: the reminder starts off, a picked quick choice is sent', async () => {
