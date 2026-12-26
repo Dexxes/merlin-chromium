@@ -6,6 +6,11 @@ All notable changes to Merlin for Chrome are documented here. Format based on
 
 ## [Unreleased]
 
+### Changed
+- A link to a site Merlin cannot read is reported right away and not sent to
+  the server. Saving an open page still works, because its content is sent
+  along. Needs the matching merlin-nextcloud or standalone server.
+
 ### Added
 - Reminders have "Open" and "Dismiss" on the notification. "Dismiss", like opening the article,
   removes the reminder for all devices. A reminder disappears one hour after its
