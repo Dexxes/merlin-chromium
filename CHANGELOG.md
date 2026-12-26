@@ -4,7 +4,7 @@ All notable changes to Merlin for Chrome are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning based on
 [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [1.2.1] - 2026-12-26
 
 ### Changed
 - Settings: no more choice between Nextcloud and standalone server. The
