@@ -37,7 +37,7 @@ All of the following is stored by the browser's extension storage on your device
   the tag dialog is open. This is deleted when the login or save finishes, or when the
   dialog is closed.
 
-Clicking **Disconnect** in the settings deletes the stored login. Uninstalling the
+Clicking **Log out** in the settings deletes the stored login. Uninstalling the
 extension deletes all of its stored data.
 
 ## Optional encrypted sync

@@ -52,10 +52,10 @@ for development:
 
 ## Setup
 
-Open the extension's settings (toolbar icon), choose your backend type (Nextcloud or
-standalone server), enter the server URL, and click **Login**. Chrome asks for
+Open the extension's settings (toolbar icon), enter the server URL, and click **Log in**. The
+extension finds out by itself whether a Nextcloud or a standalone server answers there. Chrome asks for
 permission to access that one server — this is expected and only needs to be granted
-once. **Test connection** checks the stored login against the server.
+once.
 
 To use the same login on another computer, set an encryption passphrase under
 **Enable encrypted sync**. On the other computer, open the settings and unlock the
@@ -69,7 +69,7 @@ synced login with the same passphrase.
 | `crypto.js` | AES-GCM/PBKDF2 encryption of the optional synced credential copy |
 | `common.js` | Shared helpers: i18n shorthand, credential storage, URL checks, 401 handling |
 | `background.js` | Service worker: context menu, save flow, tag resolution, Login Flow polling, in-page toast |
-| `options.html` / `options.js` | Settings UI: backend selection, login, connection test, encrypted sync |
+| `options.html` / `options.js` | Settings UI: URL, login and logout, encrypted sync |
 | `save-dialog.html` / `save-dialog.js` | Popup dialog for entering/selecting tags before saving |
 | `i18n.js` | Localization helper for the extension pages |
 | `_locales/` | Translated strings (`en`, `de`) |

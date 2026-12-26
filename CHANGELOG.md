@@ -11,6 +11,17 @@ All notable changes to Merlin for Chrome are documented here. Format based on
   removes the reminder for all devices. A reminder disappears one hour after its
   time. Needs the matching merlin-nextcloud or standalone server.
 
+## [1.2.1] - 2026-12-26
+
+### Changed
+- Settings: no more choice between Nextcloud and standalone server. The
+  extension asks the server which of the two it is. An address copied from a
+  logged-in Nextcloud (e.g. `…/apps/files`) is shortened to the server URL.
+  Needs a server with `/api/capabilities`.
+- One button: "Log in" (or Enter in the URL field), and once logged in a red
+  "Log out" with the URL field read-only. "Test connection" is gone.
+- The link to the app passwords shows up once logged in.
+
 ## [1.2.0] - 2026-12-26
 
 Brings the extension up to the state of `merlin-firefox` 1.3.1 and
