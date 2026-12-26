@@ -180,7 +180,7 @@ chrome.runtime.onStartup.addListener(resumeBackgroundLoginPoll);
 async function cancelBackgroundLoginPoll() {
   _lfStopTimer();
   await chrome.alarms.clear(LOGIN_POLL_ALARM);
-  await chrome.storage.local.remove('_merlinLoginFlow');
+  await chrome.storage.local.remove(['_merlinLoginFlow', '_merlinResumeSave']);
   await chrome.storage.local.set({ _merlinLoginFlowResult: { cancelled: true } });
 }
 
@@ -231,7 +231,10 @@ async function _lfFinish({ creds, serverUrl, backendKind, error }) {
 
   // Return to the settings: focuses an open options page or opens a new one —
   // important when the popup already closed while the login tab opened.
-  chrome.runtime.openOptionsPage().catch(() => {});
+  await chrome.runtime.openOptionsPage().catch(() => {});
+
+  // After the settings, so the tag dialog ends up in front of them.
+  await resumeSave();
 }
 
 registerReminderListeners();
@@ -294,6 +297,7 @@ chrome.windows.onRemoved.addListener((windowId) => {
 });
 chrome.runtime.onStartup.addListener(() => {
   removePendingSaves(() => true).catch(() => {});
+  chrome.storage.local.remove('_merlinResumeSave').catch(() => {});
 });
 
 // ─── Save with tags (called from the save dialog) ─────────────────────────────
@@ -386,11 +390,19 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const tabId = tab?.id;
   if (!url) return;
 
+  await startSave({ url, tabId, isPage, withOptions, windowId: tab?.windowId });
+});
+
+// Saves right away or opens the dialog, as the clicked menu entry asked for.
+async function startSave(request) {
+  const { url, tabId, isPage, withOptions, windowId } = request;
+
   const creds = await getCredentials();
   const { nextcloudUrl, username, appPassword } = creds;
 
   // No credentials yet → show flyout + open settings
   if (!nextcloudUrl || !username || !appPassword) {
+    await keepForLogin(request);
     await injectFlyout(tabId, t('notification_configureCredentials'), 'error');
     // Brief pause so the flyout is visible before the new tab opens
     await sleep(700);
@@ -400,6 +412,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
   // Older installs may still have an http:// URL stored.
   if (!isAllowedServerUrl(nextcloudUrl)) {
+    await keepForLogin(request);
     await injectFlyout(tabId, t('flyout_httpBlocked'), 'error');
     chrome.runtime.openOptionsPage();
     return;
@@ -412,6 +425,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // settings if it is missing (e.g. revoked in chrome://extensions).
   const origin = originPatternFor(nextcloudUrl);
   if (origin && !(await chrome.permissions.contains({ origins: [origin] }))) {
+    await keepForLogin(request);
     await injectFlyout(tabId, t('notification_needsPermission'), 'error');
     chrome.runtime.openOptionsPage();
     return;
@@ -435,7 +449,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   await chrome.storage.local.set({ [key]: { url, tabId, isPage, windowId: null } });
 
   try {
-    const win = await openSaveDialog(saveId, tab?.windowId);
+    const win = await openSaveDialog(saveId, windowId);
     // Record the window ID so windows.onRemoved can clean up the entry. If
     // the dialog has already saved in the meantime, the entry is gone and is
     // not recreated.
@@ -448,7 +462,26 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const html = isPage ? await captureTabHtml(tabId) : null;
     await saveToMerlin({ ...creds, url, html, tabId, tags: [] });
   }
-});
+}
+
+// ─── Saving after a login ─────────────────────────────────────────────────────
+//
+// A click while not logged in is kept, so the login leads to what was asked
+// for. In storage.local, because the service worker may stop during the login.
+
+const RESUME_KEY    = '_merlinResumeSave';
+const RESUME_MAX_MS = 20 * 60 * 1000;
+
+async function keepForLogin(request) {
+  await chrome.storage.local.set({ [RESUME_KEY]: { ...request, at: Date.now() } });
+}
+
+async function resumeSave() {
+  const { [RESUME_KEY]: kept } = await chrome.storage.local.get(RESUME_KEY);
+  if (!kept) return;
+  await chrome.storage.local.remove(RESUME_KEY);
+  if (Date.now() - kept.at <= RESUME_MAX_MS) await startSave(kept);
+}
 
 // ─── Dialog window ────────────────────────────────────────────────────────────
 

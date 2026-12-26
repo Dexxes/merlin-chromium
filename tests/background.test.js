@@ -360,3 +360,26 @@ test('sync schedules reminders, notifies a missed one once and drops removed one
   await env.ev.notificationClicked.fire('merlin-reminder:2');
   assert.deepEqual(env.tabs.map(tab => tab.url), ['https://cloud.example.com/#article-2']);
 });
+
+test('a click while logged out opens the dialog after the login', async () => {
+  env = loadBackground();
+  await env.ev.clicked.fire({ menuItemId: 'merlin-save-options', linkUrl: 'https://ex.org/a' }, { id: 4, windowId: 3 });
+  assert.equal(env.windows.length, 0);
+  assert.equal(env.fetches.length, 0);
+
+  await env.login();
+  await env.run('resumeSave()');
+  await tick();
+  assert.match(env.windows.at(-1).url, /save-dialog\.html\?id=/);
+  assert.equal(env.fetches.length, 0);
+  assert.ok(!('_merlinResumeSave' in env.store));
+});
+
+test('a kept click is dropped once it is old', async () => {
+  env = loadBackground();
+  await env.ev.clicked.fire({ menuItemId: 'merlin-save', linkUrl: 'https://ex.org/a' }, { id: 4 });
+  env.store._merlinResumeSave.at -= 21 * 60 * 1000;
+  await env.login();
+  await env.run('resumeSave()');
+  assert.equal(env.fetches.length, 0);
+});

@@ -29,6 +29,8 @@ Brings the extension up to the state of `merlin-firefox` 1.3.1 and
 - Tests (`npm test`) and a GitHub Actions workflow running them
 
 ### Changed
+- Saving while not logged in is resumed after the login: the tag/reminder dialog
+  opens (or the article is saved) without clicking again.
 - Settings: the URL field is prefilled with `https://` instead of showing a fixed
   `https://` prefix, so `http://localhost` can be used for local development. A full
   URL pasted into the field replaces the prefix.
