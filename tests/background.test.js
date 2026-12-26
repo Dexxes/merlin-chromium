@@ -352,7 +352,7 @@ test('sync schedules reminders, notifies a missed one once and drops removed one
   await env.run('syncReminders()');
   await env.run('syncReminders()');
   assert.ok(env.alarms.includes('merlin-reminder:1'));
-  assert.deepEqual(env.notes, [['Missed', msg('reminders_notificationMessage')]]);
+  assert.deepEqual(env.notes, [['Merlin', `${msg('reminders_notificationMessage')} Missed`]]);
   assert.equal(env.store._merlinReminderTimes.reminderEveningTime, '20:15');
 
   list = [];
@@ -423,7 +423,7 @@ test('a reminder is withdrawn when another device removed it, and after one hour
   env.fetchImpl = async (u) => String(u).endsWith('/api/reminders') ? json({ reminders: remote }) : json({});
 
   await env.run('syncReminders()');
-  assert.deepEqual(env.notes.map(n => n[0]), ['Due']);
+  assert.deepEqual(env.notes.map(n => n[1]), [`${msg('reminders_notificationMessage')} Due`]);
   assert.ok(env.cleared.includes('merlin-reminder:3'));
 
   env.cleared.length = 0;
