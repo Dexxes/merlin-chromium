@@ -51,7 +51,7 @@ Lädt `crypto.js` und `common.js` per `importScripts()`.
 - `renderFlyout()` — Toast in geschlossener Shadow Root; Fallback auf Notification
 
 ### options.html / options.js — Einstellungen (auch Toolbar-Popup)
-- Backend-Wahl, URL-Feld mit `https://`-Vorbelegung, Login-Button (Login Flow v2)
+- URL-Feld mit `https://`-Vorbelegung, Login-Button (Login Flow v2)
 - Verbindung testen (nur gespeicherte URL), Verbindung trennen
 - Link auf die App-Passwort-Einstellungen des Servers
 - Verschlüsselter Sync (opt-in): Passphrase setzen/ändern, synchronisierten Login auf
