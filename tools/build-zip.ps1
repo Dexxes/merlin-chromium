@@ -39,6 +39,7 @@ if (-not $version) { throw "manifest.json has no 'version' field" }
 $includeFiles = @(
     'manifest.json',
     'crypto.js',
+    'reminders.js',
     'common.js',
     'background.js',
     'i18n.js',

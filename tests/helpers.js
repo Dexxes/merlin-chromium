@@ -64,6 +64,7 @@ function pageInitScript(lang, { local = {}, sync = {} } = {}) {
       permissions: { request: async (o) => { window.__perm.push(o); return true; } },
       tabs: { create: async () => ({ id: 5 }) },
       notifications: { create: async () => {} },
+      alarms: { create: () => {}, clear: async () => true, get: async () => undefined, getAll: async () => [] },
     };
   `;
 }

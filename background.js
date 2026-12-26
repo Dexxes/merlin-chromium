@@ -4,12 +4,10 @@
 // helpers (t, sleep, credentials, URL checks, auth-failure handling, tag API
 // helpers) are pulled in here. crypto.js comes first: setCredentials() in
 // common.js keeps the optional encrypted sync copy current.
-importScripts('crypto.js', 'common.js');
+importScripts('crypto.js', 'common.js', 'reminders.js');
 
-const MENU_ID_LINK      = 'merlin-send-link';
-const MENU_ID_LINK_TAGS = 'merlin-send-link-tags';
-const MENU_ID_PAGE      = 'merlin-save-page';
-const MENU_ID_PAGE_TAGS = 'merlin-save-page-tags';
+const MENU_ID_SAVE         = 'merlin-save';
+const MENU_ID_SAVE_OPTIONS = 'merlin-save-options';
 
 // Upper bound for the page HTML sent along with a page save. Larger pages
 // (e.g. with embedded data: images) are saved by URL only, and the server
@@ -23,7 +21,7 @@ const TAGS_TIMEOUT_MS = 10_000;
 
 const PENDING_SAVE_PREFIX = '_merlinPendingSave_';
 const LOGIN_POLL_ALARM    = 'merlin-login-poll';
-const SAVE_DIALOG_SIZE    = { width: 460, height: 640 };
+const SAVE_DIALOG_SIZE    = { width: 460, height: 740 };
 
 // ─── Logo as base64 data URL ──────────────────────────────────────────────────
 // Pages block chrome-extension:// URLs via CSP, so we convert the icon once to
@@ -182,7 +180,7 @@ chrome.runtime.onStartup.addListener(resumeBackgroundLoginPoll);
 async function cancelBackgroundLoginPoll() {
   _lfStopTimer();
   await chrome.alarms.clear(LOGIN_POLL_ALARM);
-  await chrome.storage.local.remove('_merlinLoginFlow');
+  await chrome.storage.local.remove(['_merlinLoginFlow', '_merlinResumeSave']);
   await chrome.storage.local.set({ _merlinLoginFlowResult: { cancelled: true } });
 }
 
@@ -218,6 +216,7 @@ async function _lfFinish({ creds, serverUrl, backendKind, error }) {
     backendKind,
   });
   await resetAuthFailures();
+  syncReminders();
 
   if (loginTabId != null) chrome.tabs.remove(loginTabId).catch(() => {});
 
@@ -232,8 +231,13 @@ async function _lfFinish({ creds, serverUrl, backendKind, error }) {
 
   // Return to the settings: focuses an open options page or opens a new one —
   // important when the popup already closed while the login tab opened.
-  chrome.runtime.openOptionsPage().catch(() => {});
+  await chrome.runtime.openOptionsPage().catch(() => {});
+
+  // After the settings, so the tag dialog ends up in front of them.
+  await resumeSave();
 }
+
+registerReminderListeners();
 
 // ─── Message handler ──────────────────────────────────────────────────────────
 
@@ -248,7 +252,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   } else if (msg.type === 'merlin:cancelLoginPoll') {
     cancelBackgroundLoginPoll();
   } else if (msg.type === 'merlin:saveWithTags') {
-    handleSaveWithTags(msg.saveId, msg.tags ?? []);
+    handleSaveWithTags(msg.saveId, msg.tags ?? [], msg.remindAt ?? null);
   } else if (msg.type === 'merlin:cancelSave') {
     takePendingSave(msg.saveId).then(p => {
       if (p?.windowId != null) chrome.windows.remove(p.windowId).catch(() => {});
@@ -293,11 +297,12 @@ chrome.windows.onRemoved.addListener((windowId) => {
 });
 chrome.runtime.onStartup.addListener(() => {
   removePendingSaves(() => true).catch(() => {});
+  chrome.storage.local.remove('_merlinResumeSave').catch(() => {});
 });
 
 // ─── Save with tags (called from the save dialog) ─────────────────────────────
 
-async function handleSaveWithTags(saveId, tags) {
+async function handleSaveWithTags(saveId, tags, remindAt) {
   // Take the entry first, then close the window — otherwise windows.onRemoved
   // could clean it up before we read it.
   const pending = await takePendingSave(saveId);
@@ -318,7 +323,7 @@ async function handleSaveWithTags(saveId, tags) {
   let html = null;
   if (isPage && tabId != null) html = await captureTabHtml(tabId);
 
-  await saveToMerlin({ ...creds, url, tabId, tags, html });
+  await saveToMerlin({ ...creds, url, tabId, tags, html, remindAt });
 }
 
 // ─── HTML capture for page saves ──────────────────────────────────────────────
@@ -351,26 +356,18 @@ async function captureTabHtml(tabId) {
 // they only need to be created on install and update (onInstalled).
 
 function setupContextMenu() {
+  // Both entries save the link when a link was clicked, otherwise the page.
+  const contexts = ['link', 'page', 'selection', 'image'];
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
-      id:       MENU_ID_LINK,
-      title:    t('contextMenu_sendLink'),
-      contexts: ['link'],
+      id:    MENU_ID_SAVE,
+      title: t('contextMenu_save'),
+      contexts,
     });
     chrome.contextMenus.create({
-      id:       MENU_ID_LINK_TAGS,
-      title:    t('contextMenu_saveLinkWithTags'),
-      contexts: ['link'],
-    });
-    chrome.contextMenus.create({
-      id:       MENU_ID_PAGE,
-      title:    t('contextMenu_savePage'),
-      contexts: ['page', 'selection', 'image'],
-    });
-    chrome.contextMenus.create({
-      id:       MENU_ID_PAGE_TAGS,
-      title:    t('contextMenu_savePageWithTags'),
-      contexts: ['page', 'selection', 'image'],
+      id:    MENU_ID_SAVE_OPTIONS,
+      title: t('contextMenu_saveWithOptions'),
+      contexts,
     });
   });
 }
@@ -381,10 +378,11 @@ chrome.runtime.onInstalled.addListener(setupContextMenu);
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const { menuItemId } = info;
-  const isLink   = menuItemId === MENU_ID_LINK || menuItemId === MENU_ID_LINK_TAGS;
-  const isPage   = menuItemId === MENU_ID_PAGE || menuItemId === MENU_ID_PAGE_TAGS;
-  const withTags = menuItemId === MENU_ID_LINK_TAGS || menuItemId === MENU_ID_PAGE_TAGS;
-  if (!isLink && !isPage) return;
+  if (menuItemId !== MENU_ID_SAVE && menuItemId !== MENU_ID_SAVE_OPTIONS) return;
+  // Tags and reminder are both picked in the save dialog.
+  const withOptions = menuItemId === MENU_ID_SAVE_OPTIONS;
+  const isLink      = Boolean(info.linkUrl);
+  const isPage      = !isLink;
 
   // tab.url is available through activeTab (granted by the context-menu
   // click), so no tabs permission is needed.
@@ -392,11 +390,19 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const tabId = tab?.id;
   if (!url) return;
 
+  await startSave({ url, tabId, isPage, withOptions, windowId: tab?.windowId });
+});
+
+// Saves right away or opens the dialog, as the clicked menu entry asked for.
+async function startSave(request) {
+  const { url, tabId, isPage, withOptions, windowId } = request;
+
   const creds = await getCredentials();
   const { nextcloudUrl, username, appPassword } = creds;
 
   // No credentials yet → show flyout + open settings
   if (!nextcloudUrl || !username || !appPassword) {
+    await keepForLogin(request);
     await injectFlyout(tabId, t('notification_configureCredentials'), 'error');
     // Brief pause so the flyout is visible before the new tab opens
     await sleep(700);
@@ -406,6 +412,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
   // Older installs may still have an http:// URL stored.
   if (!isAllowedServerUrl(nextcloudUrl)) {
+    await keepForLogin(request);
     await injectFlyout(tabId, t('flyout_httpBlocked'), 'error');
     chrome.runtime.openOptionsPage();
     return;
@@ -418,13 +425,14 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // settings if it is missing (e.g. revoked in chrome://extensions).
   const origin = originPatternFor(nextcloudUrl);
   if (origin && !(await chrome.permissions.contains({ origins: [origin] }))) {
+    await keepForLogin(request);
     await injectFlyout(tabId, t('notification_needsPermission'), 'error');
     chrome.runtime.openOptionsPage();
     return;
   }
 
   // ── Direct save (no dialog) ─────────────────────────────────────────────────
-  if (!withTags) {
+  if (!withOptions) {
     await injectFlyout(tabId, t('flyout_saving'), 'loading');
 
     // For page saves, send the rendered HTML so the server can skip its own
@@ -441,7 +449,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   await chrome.storage.local.set({ [key]: { url, tabId, isPage, windowId: null } });
 
   try {
-    const win = await openSaveDialog(saveId, tab?.windowId);
+    const win = await openSaveDialog(saveId, windowId);
     // Record the window ID so windows.onRemoved can clean up the entry. If
     // the dialog has already saved in the meantime, the entry is gone and is
     // not recreated.
@@ -454,7 +462,26 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const html = isPage ? await captureTabHtml(tabId) : null;
     await saveToMerlin({ ...creds, url, html, tabId, tags: [] });
   }
-});
+}
+
+// ─── Saving after a login ─────────────────────────────────────────────────────
+//
+// A click while not logged in is kept, so the login leads to what was asked
+// for. In storage.local, because the service worker may stop during the login.
+
+const RESUME_KEY    = '_merlinResumeSave';
+const RESUME_MAX_MS = 20 * 60 * 1000;
+
+async function keepForLogin(request) {
+  await chrome.storage.local.set({ [RESUME_KEY]: { ...request, at: Date.now() } });
+}
+
+async function resumeSave() {
+  const { [RESUME_KEY]: kept } = await chrome.storage.local.get(RESUME_KEY);
+  if (!kept) return;
+  await chrome.storage.local.remove(RESUME_KEY);
+  if (Date.now() - kept.at <= RESUME_MAX_MS) await startSave(kept);
+}
 
 // ─── Dialog window ────────────────────────────────────────────────────────────
 
@@ -548,7 +575,7 @@ async function resolveTagIdsStandalone(nextcloudUrl, authHeader, tagNames) {
   return { ids, failed };
 }
 
-async function saveToMerlin({ nextcloudUrl, username, appPassword, backendKind, url, html, tabId, tags = [] }) {
+async function saveToMerlin({ nextcloudUrl, username, appPassword, backendKind, url, html, tabId, tags = [], remindAt = null }) {
   if (!isAllowedServerUrl(nextcloudUrl)) {
     await injectFlyout(tabId, t('flyout_httpBlocked'), 'error');
     return;
@@ -622,7 +649,32 @@ async function saveToMerlin({ nextcloudUrl, username, appPassword, backendKind, 
   } else {
     message = t('flyout_addedToReadingList');
   }
-  await injectFlyout(tabId, message, 'success');
+  let state = 'success';
+  if (remindAt) {
+    // The article stays saved even if the reminder fails.
+    const article = await savedArticle(response, backendKind);
+    const creds = { nextcloudUrl, username, appPassword, backendKind };
+    if (article && await setReminder(creds, article.id, remindAt, { title: article.title, url })) {
+      message = `${message} ${t('reminders_addedWithReminder', [new Date(remindAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })])}`;
+    } else {
+      message = t('reminders_saveFailed');
+      state = 'error';
+    }
+  }
+  await injectFlyout(tabId, message, state);
+}
+
+// ID and title of the article a save created: /api/articles answers with the
+// article itself, /api/v1/add wraps it in `item`.
+async function savedArticle(response, backendKind) {
+  try {
+    const data = await response.json();
+    const id = backendKind === 'standalone' ? data?.id : data?.item?.item_id;
+    if (!id) return null;
+    return { id: Number(id), title: data.title || data.item?.title || data.item?.resolved_title || '' };
+  } catch {
+    return null;
+  }
 }
 
 // ─── Flyout injection ─────────────────────────────────────────────────────────

@@ -10,7 +10,8 @@ right-click context menu — no separate reader UI, just a fast, one-click save 
 
 ## Features
 
-- **Save link / save page** from the right-click context menu, with or without tags
+- **Two context-menu entries**: "Save" and "+ Save with tags/reminder". They save the
+  link you right-clicked, otherwise the current page
 - **Save with tags** opens a small dialog: type tags (comma-separated) or pick existing
   ones from the tag tree; typing filters the tree, nested tags keep their parents
 - Works against either backend: a Nextcloud instance running the Merlin app, or a
