@@ -11,6 +11,10 @@ All notable changes to Merlin for Chrome are documented here. Format based on
   removes the reminder for all devices. A reminder disappears one hour after its
   time. Needs the matching merlin-nextcloud or standalone server.
 
+### Changed
+- Page HTML has no size limit any more. If a web server or proxy refuses the
+  request (HTTP 413), the page is saved by URL only and the message says so.
+
 ## [1.2.1] - 2026-12-26
 
 ### Changed

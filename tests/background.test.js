@@ -431,3 +431,12 @@ test('a reminder is withdrawn when another device removed it, and after one hour
   await env.run('syncReminders()');
   assert.deepEqual(env.cleared, ['merlin-reminder:2']);
 });
+
+test('HTTP 413 retries the page save with the URL only', async () => {
+  env.fetchImpl = async (u, o) => new Response('{}', { status: JSON.parse(o.body).html ? 413 : 201 });
+  await env.ev.clicked.fire({ menuItemId: 'merlin-save' }, { id: 1, url: 'https://ex.org/a' });
+  await tick();
+  assert.equal(env.fetches.length, 2);
+  assert.deepEqual(env.lastBody(), { url: 'https://ex.org/a' });
+  assert.deepEqual(env.lastToast(), [`${msg('flyout_addedToReadingList')} ${msg('flyout_savedWithoutContent')}`, 'success']);
+});

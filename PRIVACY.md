@@ -17,7 +17,7 @@ only to the server URL you entered in its settings.
 | Data | When | Sent to |
 |---|---|---|
 | URL of the link or page | Every save | Your Merlin server |
-| Rendered HTML of the current page (up to 10 MB) | "Save page" only | Your Merlin server |
+| Rendered HTML of the current page | "Save page" only | Your Merlin server |
 | Tags you enter or select | Saves with tags | Your Merlin server |
 | Username and app password | Every request to your server (HTTP Basic Auth over HTTPS) | Your Merlin server |
 
