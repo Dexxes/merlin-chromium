@@ -18,7 +18,7 @@ right-click context menu — no separate reader UI, just a fast, one-click save 
   [`merlin-standalone-server`](https://github.com/Dexxes/merlin-standalone-server)
 - **Nextcloud Login Flow v2** support — connect without typing an app password by hand
   (reimplemented identically for the standalone backend)
-- Sends the rendered page HTML (up to 10 MB) along with page saves, so paywalled or
+- Sends the rendered page HTML along with page saves, so paywalled or
   JS-rendered pages don't need a second server-side fetch
 - Credentials stay in `storage.local` on this device. Syncing them to your other Chrome
   installs is opt-in and only as AES-GCM ciphertext, keyed by a passphrase that is
@@ -123,8 +123,8 @@ contain some messages this extension does not use.
 
 ## Data handling
 
-When you save, the extension sends the URL (and for page saves the rendered HTML, up
-to 10 MB) plus your login to the Merlin server you configured. Nothing is sent anywhere
+When you save, the extension sends the URL (and for page saves the rendered HTML)
+plus your login to the Merlin server you configured. Nothing is sent anywhere
 else, and nothing is sent without a context-menu click. If you enable encrypted sync,
 an encrypted copy of your login is stored in Chrome Sync; the passphrase never leaves
 the device. Full details: [PRIVACY.md](PRIVACY.md).

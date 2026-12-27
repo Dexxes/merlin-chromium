@@ -41,7 +41,7 @@ Lädt `crypto.js` und `common.js` per `importScripts()`.
 - Kontextmenü (4 Einträge: Link/Seite, jeweils mit und ohne Schlagworte), nur in `onInstalled`
 - `saveToMerlin()` — POST an `/index.php/apps/merlin/api/v1/add` (Nextcloud, Tags als Namen)
   bzw. `/api/articles` (merlin-server, Tags als IDs über `resolveTagIdsStandalone()`);
-  60 s Timeout, HTML bis 10 MB, `unsupported_site`-Fehler
+  60 s Timeout, bei HTTP 413 erneuter Versuch ohne HTML, `unsupported_site`-Fehler
 - Schlagwort-Dialog: `_merlinPendingSave_<id>`-Einträge ohne Zugangsdaten, Popup per
   `chrome.windows.create`, zentriert über dem Browserfenster (`centeredPosition()`),
   Aufräumen über `windows.onRemoved`
