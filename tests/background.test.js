@@ -115,6 +115,7 @@ function loadBackground() {
     nextcloudUrl: 'https://cloud.example.com', username: 'u', appPassword: 'p', backendKind: 'nextcloud', ...fields,
   })})`);
   env.lastBody = () => JSON.parse(env.fetches.at(-1)[1].body);
+  env.posts = () => env.fetches.filter(([, o]) => o?.method === 'POST');
   env.lastToast = () => env.injected.at(-1);
   return env;
 }
@@ -231,7 +232,7 @@ test('dialog bounds Chrome rejects fall back to default placement, not to a save
     return create(o);
   };
   await env.ev.clicked.fire({ menuItemId: 'merlin-save-options', linkUrl: 'https://ex.org/a' }, { id: 4, windowId: 3 });
-  assert.equal(env.fetches.length, 0);
+  assert.equal(env.posts().length, 0);
   const win = env.windows.at(-1);
   assert.deepEqual([win.width, win.height, win.left, win.top], [460, 740, undefined, undefined]);
 });
@@ -373,7 +374,7 @@ test('a click while logged out opens the dialog after the login', async () => {
   await env.run('resumeSave()');
   await tick();
   assert.match(env.windows.at(-1).url, /save-dialog\.html\?id=/);
-  assert.equal(env.fetches.length, 0);
+  assert.equal(env.posts().length, 0);
   assert.ok(!('_merlinResumeSave' in env.store));
 });
 
@@ -430,4 +431,19 @@ test('a reminder is withdrawn when another device removed it, and after one hour
   remote = [];
   await env.run('syncReminders()');
   assert.deepEqual(env.cleared, ['merlin-reminder:2']);
+});
+
+test('an unsupported site is reported and never sent without HTML', async () => {
+  await env.login({ nextcloudUrl: 'https://srv.example.com', backendKind: 'standalone' });
+  env.fetchImpl = async (u) => new Response(u.endsWith('/api/unsupported-sites') ? '{"domains":["zeit.de"]}' : '{}', { status: u.endsWith('/api/unsupported-sites') ? 200 : 201 });
+  for (const menuItemId of ['merlin-save', 'merlin-save-options']) {
+    await env.ev.clicked.fire({ menuItemId, linkUrl: 'https://www.zeit.de/a' }, { id: 4, windowId: 3 });
+    assert.deepEqual(env.lastToast(), [msg('flyout_unsupportedSite', ['zeit.de']), 'error']);
+  }
+  assert.equal(env.posts().length, 0);
+  assert.equal(env.windows.length, 0);
+
+  // A page save brings its HTML along, so it is sent.
+  await env.ev.clicked.fire({ menuItemId: 'merlin-save' }, { id: 4, url: 'https://www.zeit.de/a' });
+  assert.equal(env.posts().length, 1);
 });
