@@ -7,6 +7,8 @@ All notable changes to Merlin for Chrome are documented here. Format based on
 ## [Unreleased]
 
 ### Added
+- Saves count in the reading statistics of the server (browser and time). Optional, off by
+  default: record the place when saving (options page).
 - Reminders have "Open" and "Dismiss" on the notification. "Dismiss", like opening the article,
   removes the reminder for all devices. A reminder disappears one hour after its
   time. Needs the matching merlin-nextcloud or standalone server.

@@ -1,6 +1,6 @@
 # Privacy Policy — Merlin Reading List (browser extension)
 
-_Last updated: 2026-11-21_
+_Last updated: 2027-01-01_
 
 Merlin Reading List ("the extension") saves web pages and links to a Merlin
 reading list on a server that **you** run or choose: a Nextcloud instance with the
@@ -19,6 +19,8 @@ only to the server URL you entered in its settings.
 | URL of the link or page | Every save | Your Merlin server |
 | Rendered HTML of the current page (up to 10 MB) | "Save page" only | Your Merlin server |
 | Tags you enter or select | Saves with tags | Your Merlin server |
+| Kind of browser and time of the save, for your reading statistics | Every save | Your Merlin server |
+| Your location, as precisely as the browser can tell | Only if you switch on "Record the place when saving" (off by default) | Your Merlin server |
 | Username and app password | Every request to your server (HTTP Basic Auth over HTTPS) | Your Merlin server |
 
 The extension does not read pages in the background, does not record your browsing
@@ -57,6 +59,8 @@ provider or anyone else.
 - **Notifications:** reports the result where the in-page message cannot be shown.
 - **Storage:** settings and login as described above.
 - **Alarms:** keeps the login process running while you approve it in a new tab.
+- **Offscreen:** reads the location after a save, only if you switched that on. The browser
+  asks for your consent when you switch it on; it may use its own location service.
 - **Host access:** requested at runtime for your own server's address only.
 
 ## Your Merlin server

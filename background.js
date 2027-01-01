@@ -4,7 +4,7 @@
 // helpers (t, sleep, credentials, URL checks, auth-failure handling, tag API
 // helpers) are pulled in here. crypto.js comes first: setCredentials() in
 // common.js keeps the optional encrypted sync copy current.
-importScripts('crypto.js', 'common.js', 'reminders.js');
+importScripts('crypto.js', 'common.js', 'stats.js', 'reminders.js');
 
 const MENU_ID_SAVE         = 'merlin-save';
 const MENU_ID_SAVE_OPTIONS = 'merlin-save-options';
@@ -598,6 +598,7 @@ async function saveToMerlin({ nextcloudUrl, username, appPassword, backendKind, 
     if (tags && tags.length > 0) body.tags = tags;
   }
   if (html) body.html = html;
+  body.context = statsContext();
 
   let response;
   try {
@@ -638,6 +639,7 @@ async function saveToMerlin({ nextcloudUrl, username, appPassword, backendKind, 
   }
 
   await resetAuthFailures();
+  const saved = response.clone();
 
   // Show success immediately — the link has been handed off to the server.
   // Content extraction runs asynchronously; no need to wait for it here.
@@ -662,6 +664,7 @@ async function saveToMerlin({ nextcloudUrl, username, appPassword, backendKind, 
     }
   }
   await injectFlyout(tabId, message, state);
+  await reportSaveLocation({ nextcloudUrl, authHeader, backendKind }, saved);
 }
 
 // ID and title of the article a save created: /api/articles answers with the
