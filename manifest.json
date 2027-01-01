@@ -12,7 +12,8 @@
     "scripting",
     "storage",
     "activeTab",
-    "alarms"
+    "alarms",
+    "offscreen"
   ],
   "optional_host_permissions": [
     "<all_urls>"

@@ -114,7 +114,12 @@ function loadBackground() {
   env.login = (fields = {}) => env.run(`setCredentials(${JSON.stringify({
     nextcloudUrl: 'https://cloud.example.com', username: 'u', appPassword: 'p', backendKind: 'nextcloud', ...fields,
   })})`);
-  env.lastBody = () => JSON.parse(env.fetches.at(-1)[1].body);
+  // The reading-statistics context carries a timestamp; check the client and leave it out.
+  env.lastBody = () => {
+    const { context, ...body } = JSON.parse(env.fetches.at(-1)[1].body);
+    if (context) assert.equal(context.client, 'chromium');
+    return body;
+  };
   env.lastToast = () => env.injected.at(-1);
   return env;
 }
